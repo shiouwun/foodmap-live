@@ -528,7 +528,7 @@
     const dark=document.documentElement.classList.contains('dark')
     $('#sidebar').innerHTML=`<div class="brand">${logo}<div>食光地圖<small>FoodMap Studio</small></div></div>
       <nav>${names.map((n,i)=>btn('page',n,icons[i],i===state.page?'current':'',i)).join('')}</nav>
-      <div class="sideFoot">${storefront}${btn('theme',dark?'淺色模式':'深色模式',dark?'sun':'moon','plain')}
+      <div class="sideFoot">${storefront}${btn('theme',dark?'淺色模式':'深色模式',dark?'sun':'moon','plain')}${btn('lockApp','鎖定網站','lock','plain')}
       <small><i></i>${offline?'離線 · 瀏覽器儲存':'本機同步已連線'}</small></div>`
   }
   function render(){
@@ -565,6 +565,7 @@
   const planner=F.planner({$,db,state,by,restaurant,active,view,tools,btn,ib,field,select,options,area,dialog,sub,empty,today,fmt,save,put,remove,copy,detail,render,close,book,opening,google,link})
   const actions={
     ...planner.actions,
+    lockApp:()=>{sessionStorage.removeItem('foodmap_unlocked');$('#auth-gate')?.removeAttribute('hidden');document.body.classList.add('auth-locked');if(modal.open)modal.close();$('#auth-input')?.focus()},
     page:id=>{state.page=+id;state.filter={};state.limit=30;state.picked.clear();render();scrollTo(0,0)},
     theme:()=>{const dark=document.documentElement.classList.toggle('dark');localStorage.setItem('foodmap.dark',dark?'1':'0');render()},
     kind:id=>{state.filter.kind=+id;refresh()},

@@ -218,12 +218,54 @@
         if(delta)rows.splice(+i+delta,0,row)
       },'已更新行程')
     }
+    const moods=['約會浪漫','療癒放鬆','熱鬧聚餐','在地深度','打卡踩點','快速解饞']
+    const flavors=['清爽','濃郁','酥脆','甜品','鮮甜海鮮','炭火肉香','和風醬香','咖啡茶香','辣味']
+    const inferred=r=>{
+      const text=[r.name,r.category,r.dishes,r.notes,r.area].join(' ')
+      const has=(re)=>re.test(text)
+      return {moods:r.moods||[...(has(/甜點|咖啡|茶|冰|蛋糕/)?['療癒放鬆','約會浪漫']:[]),...(has(/市場|老街|巷|在地/)?['在地深度']:[]),...(has(/燒肉|聚餐|居酒屋/)?['熱鬧聚餐']:[]),...(has(/拉麵|小吃|麵/)?['快速解饞']:[]),...(has(/名店|人氣|地標/)?['打卡踩點']:[])],flavors:r.flavors||[...(has(/咖啡|茶|抹茶/)?['咖啡茶香']:[]),...(has(/甜點|蛋糕|布丁|冰/)?['甜品']:[]),...(has(/炸|酥|天婦羅|可樂餅/)?['酥脆']:[]),...(has(/海鮮|壽司|魚|章魚/)?['鮮甜海鮮']:[]),...(has(/燒肉|牛舌|牛排|和牛/)?['炭火肉香','濃郁']:[]),...(has(/辣|麻辣/)?['辣味']:[]),...(has(/麵|壽喜燒|和食/)?['和風醬香']:[]),...(has(/冷麵|柚子|沙拉/)?['清爽']:[])]}
+    }
+    let comboOffset=0,comboLimit=6,lastCombos=[]
+    function combo(){
+      comboOffset=0;comboLimit=6
+      tools.innerHTML=`<div class="row comboFilters">${select('地區','region',['全部','雙北','東京','大阪','日田','大分','其他'],'全部')}${select('心情','mood',['不限',...moods],'不限')}${select('口味','flavor',['不限',...flavors],'不限')}${select('站數','stops',['2','3','4','5'],'3')}${field('出發時間','start','11:00','time')}${field('同行人數','people','2','number','min="1" max="30"')}${field('每人預算上限','budget','','number','min="0"')}${select('節奏','pace',['輕鬆慢慢吃','經典順路','爆吃踩點'],'經典順路')}<button type="button" class="primary" data-a="makeCombos">產生行程</button></div>`
+      view.innerHTML='<div id="comboResults"></div>'
+      $('#tools').onchange=()=>makeCombos()
+      $('#tools').oninput=()=>makeCombos()
+      makeCombos()
+    }
+    function makeCombos(){
+      const form=$('#tools');if(!form)return
+      const val=n=>form.querySelector(`[name="${n}"]`)?.value||''
+      const region=val('region'),mood=val('mood'),flavor=val('flavor'),n=+val('stops')||3,budget=+val('budget')||Infinity
+      const regionOf=r=>r.region||(/台北|新北|基隆|桃園/.test((r.address||'')+(r.area||''))?'雙北':'其他')
+      const rows=active().filter(r=>r.lat!=null&&r.lng!=null&&regionOf(r)===(region==='全部'?regionOf(r):region)&&(+String(r.budget||'').replace(/[^0-9]/g,'')||Infinity)<=budget&&(!mood||mood==='不限'||inferred(r).moods.includes(mood))&&(!flavor||flavor==='不限'||inferred(r).flavors.includes(flavor)))
+      const candidates=rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'))
+      const choose=(x,k)=>{let z=1;for(let i=1;i<=k;i++)z=z*(x-i+1)/i;return Math.round(z)}
+      const total=choose(candidates.length,n)
+      const results=[]
+      for(let seed=0;seed<candidates.length&&results.length<18;seed++){
+        const first=candidates[seed],route=[first],pool=candidates.filter(x=>x!==first)
+        while(route.length<n&&pool.length){const prev=route.at(-1);pool.sort((a,b)=>haversine(prev,a)-haversine(prev,b));route.push(pool.shift())}
+        if(route.length===n&&!results.some(x=>x.map(r=>r.id).sort().join('|')===route.map(r=>r.id).sort().join('|')))results.push(route)
+      }
+      const root=$('#comboResults');if(!root)return
+      lastCombos=results
+      root.innerHTML=`<p class="comboCount">共找出 ${total.toLocaleString('zh-TW')} 種符合條件的組合 · 展示 ${Math.min(comboLimit,results.length)} 組</p><div class="comboGrid">${results.slice(comboOffset,comboOffset+comboLimit).map((route,index)=>{
+        let time=minutes(val('start')||'11:00'),km=0,cost=route.reduce((s,r)=>s+(+String(r.budget||'').replace(/[^0-9]/g,'')||700),0),legs=[]
+        route.forEach((r,i)=>{let mins=i?Math.ceil(haversine(route[i-1],r)*60/(region==='雙北'?24:30)):0;if(i)km+=haversine(route[i-1],r);let end=time+55;legs.push(`<li><b>${clock(time)}–${clock(end)}</b> ${e(r.name)}<small>${e(r.dishes||r.notes||'推薦品項依現場供應')} · ${e(r.notes||'精選店家')}</small>${i?`<p>乘車方式：${mins<15?'步行':'捷運 / JR・地鐵'} · 約 ${mins} 分　${link('https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(route[i-1].lat+','+route[i-1].lng)+'&destination='+encodeURIComponent(r.lat+','+r.lng),'查看此段路線','route')}</p>`:''}</li>`);time=end+(i<n-1?20:0)})
+        const title=`${region==='全部'?regionOf(route[0]):region} ${mood==='不限'?'美食':mood}散步 ${index+1}`
+        const text=title+'\n'+route.map((r,i)=>`${i+1}. ${r.name}｜${r.dishes||r.category}`).join('\n')+`\n約 ${km.toFixed(1)} km · 每人約 NT$ ${cost}`
+        return `<article class="comboCard"><h3>${e(title)}</h3><div class="chips"><span>${e(mood==='不限'?'順路探索':mood)}</span><span>${e(flavor==='不限'?'店家特色':flavor)}</span><span>${e(region==='全部'?regionOf(route[0]):region)}</span></div><p>總預估 ${n*55+(n-1)*20} 分 · ${km.toFixed(1)} km · 每人約 NT$ ${cost}</p><ol>${legs.join('')}</ol><div class="row">${btn('adoptCombo','採用此行程','route','primary',encodeURIComponent(JSON.stringify({title,route,start:val('start'),people:val('people')})))}${link('https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(route[0].lat+','+route[0].lng)+'&destination='+encodeURIComponent(route.at(-1).lat+','+route.at(-1).lng)+'&waypoints='+route.slice(1,-1).map(r=>encodeURIComponent(r.lat+','+r.lng)).join('%7C'),'在地圖查看','pin')}<button data-a="copyCombo" data-id="${encodeURIComponent(text)}">複製行程文字</button></div></article>`
+      }).join('')}</div><div class="row pad">${btn('comboBatch','換一批','dice')}${comboLimit<results.length?btn('comboMore','顯示更多','down'):''}</div>`
+    }
+    function adoptCombo(payload){const x=JSON.parse(decodeURIComponent(payload)),start=x.start||'11:00',t={id:uid(),title:x.title,date:today(),people:+x.people||2,stops:[]};let time=minutes(start);x.route.forEach((r,i)=>{if(i)time+=20;t.stops.push({id:uid(),restaurantId:r.id,start:clock(time),end:clock(time+55),duration:55,transport:i?'捷運':'步行',cost:Math.round((+String(r.budget||'').replace(/[^0-9]/g,'')||700)),notes:r.dishes||''});time+=55});put('trips',t,()=>{state.trip=t.id;state.page=3;render();scrollTo(0,0)})}
     function show(){
       const t=current()
       if(!t){view.innerHTML=empty('第一站，想去哪裡？','建立行程後，從口袋清單加入餐廳，或加上散步和看展的時間。',btn('trip','建立行程','plus','primary'));return}
       state.trip=t.id
       const {rows,money,stay,km,travel,missing}=stats(t)
-      tools.innerHTML=`<select id="tripSelect" aria-label="切換行程">${options(choices(),t.id)}</select>
+      tools.innerHTML=`<select id="tripSelect" aria-label="切換行程">${options(choices(),t.id)}</select><button type="button" data-a="combo">靈感組合行程</button>
       <div class="row">${btn('trip','編輯','edit','',t.id)}${btn('copyTrip','複製行程','copy')}
       ${btn('tripIcs','行事曆','download','','',rows.length?'':'disabled')}${btn('delTrip','移除','','plain',t.id)}</div>`
       $('#tripSelect').onchange=ev=>{state.trip=ev.target.value;render()}
@@ -244,7 +286,7 @@
         <div class="mapWrap"><div id="map"></div></div></div>`
       maps.mount($('#map'),rows,{route:true,select:([r])=>r.restaurantId?detail(r.restaurantId):stop('',r.num-1,true)})
     }
-    return {render:show,actions:{
+    return {render:show,actions:{combo,makeCombos,adoptCombo,comboBatch:()=>{comboOffset=(comboOffset+6)%Math.max(6,lastCombos.length);makeCombos()},comboMore:()=>{comboLimit+=6;makeCombos()},copyCombo:id=>copy(decodeURIComponent(id)),
       planSelection,reflow,fromBooking:id=>trip('','',by('bookings',id)),
       bookStop:i=>{const t=current(),s=t.stops[i];book(s.restaurantId,{date:t.date,time:s.start,people:t.people||2})},
       trip:id=>trip(id),tripFor:id=>trip('',id),delTrip:id=>remove('trips',id),
