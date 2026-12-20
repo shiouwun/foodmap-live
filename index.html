@@ -46,7 +46,7 @@
         const payload=await response.json()
         if(payload.v!==1||payload.alg!=='AES-256-GCM'||payload.kdf!=='PBKDF2-SHA256')throw new Error('加密資料格式不支援')
         const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(value),'PBKDF2',false,['deriveKey'])
-        const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:decode64(payload.salt),iterations:payload.iter},{name:'AES-GCM',length:256},false,['decrypt'])
+        const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:decode64(payload.salt),iterations:payload.iter},material,{name:'AES-GCM',length:256},false,['decrypt'])
         const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode64(payload.iv)},key,decode64(payload.ct))
         window.foodmapSeed=JSON.parse(new TextDecoder().decode(plain))
         sessionStorage.setItem('foodmap_unlocked','1');sessionStorage.setItem('foodmap_key',value)
