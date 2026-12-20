@@ -42,7 +42,7 @@
       busy=true; input.disabled=true; status.textContent='驗證與解密中…'; error.textContent=''
       try{
         const response=await fetch('./data/foodmap.enc.json',{cache:'no-store'})
-        if(!response.ok)throw new Error('無法讀取加密資料')
+        if(!response.ok)throw new Error('HTTP '+response.status)
         const payload=await response.json()
         if(payload.v!==1||payload.alg!=='AES-256-GCM'||payload.kdf!=='PBKDF2-SHA256')throw new Error('加密資料格式不支援')
         const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(value),'PBKDF2',false,['deriveKey'])
@@ -52,14 +52,24 @@
         sessionStorage.setItem('foodmap_unlocked','1');sessionStorage.setItem('foodmap_key',value)
         if(remember.checked)localStorage.setItem('foodmap_key',value);else localStorage.removeItem('foodmap_key')
         gate.hidden=true;document.body.classList.remove('auth-locked')
-        if(!appStarted){appStarted=true;window.FM={offline:false};for(const name of ['art','files','maps','planner','app'])await import('./'+name+'.js')}
       }catch(err){
         if(err?.name==='OperationError'){
           sessionStorage.removeItem('foodmap_unlocked');sessionStorage.removeItem('foodmap_key');localStorage.removeItem('foodmap_key')
           error.textContent='通行碼不正確，請再試一次'
-        }else{error.textContent='無法解密資料，請確認網路連線後重試';console.error(err)}
+        }else{const reason=err?.message||String(err);error.textContent='無法解密資料，請確認網路連線後重試'+(reason?'（'+reason.slice(0,100)+'）':'');console.error(err)}
         status.textContent='輸入通行碼以解鎖私人資料';input.select()
+        return
       }finally{busy=false;input.disabled=false}
+      if(!appStarted){
+        appStarted=true;window.FM={offline:true}
+        try{await loadApp()}
+        catch(err){error.textContent='無法載入應用程式模組';console.error(err)}
+      }
+    }
+    async function loadApp(){
+      for(const name of ['art','files','maps','planner','app'])await new Promise((resolve,reject)=>{
+        const script=document.createElement('script');script.src='./'+name+'.js';script.onload=resolve;script.onerror=()=>reject(new Error('載入 '+name+'.js 失敗'));document.body.append(script)
+      })
     }
     const params=new URLSearchParams(location.search), urlKey=params.get('key')
     if(urlKey!==null){history.replaceState(null,'',location.pathname+location.hash)}
