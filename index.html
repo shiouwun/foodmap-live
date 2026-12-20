@@ -7,8 +7,26 @@
   <title>食光地圖 · FoodMap Studio</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <style>
+    #auth-gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:24px;background:#faf7f2;color:#2e2a26;font-family:system-ui,sans-serif}
+    #auth-gate[hidden]{display:none}#auth-card{width:min(100%,380px);box-sizing:border-box;padding:32px 26px;border:1px solid #e9e1d7;border-radius:20px;background:#fff;box-shadow:0 18px 55px #39271814;text-align:center}
+    #auth-card h1{margin:0 0 8px;font-size:1.5rem}#auth-card p{margin:0 0 22px;color:#766d64}#auth-form{display:grid;gap:12px}
+    #auth-input{width:100%;box-sizing:border-box;padding:14px;border:1px solid #d8cec2;border-radius:12px;font:inherit}#auth-form button{padding:13px;border:0;border-radius:12px;background:#6d5139;color:white;font:600 1rem system-ui;cursor:pointer}
+    #auth-error{min-height:1.4em;margin:2px 0 0;color:#b42318;font-size:.92rem}
+    body.auth-locked #sidebar,body.auth-locked main{visibility:hidden}
+  </style>
 </head>
-<body>
+<body class="auth-locked">
+  <div id="auth-gate">
+    <div id="auth-card">
+      <h1>食光地圖</h1><p>輸入通行碼以繼續</p>
+      <form id="auth-form">
+        <input id="auth-input" type="password" autocomplete="current-password" aria-label="通行碼" required>
+        <button type="submit">解鎖</button>
+        <div id="auth-error" role="alert" aria-live="polite"></div>
+      </form>
+    </div>
+  </div>
   <aside id="sidebar"></aside>
   <main>
     <header></header>
@@ -18,22 +36,56 @@
   <dialog id="modal"></dialog>
   <div id="toast" role="status"></div>
   <script type="module">
-    // file:// 不允許跨檔 ES import，離線時依序載入相同的封裝模組。
-    const offline = location.protocol === 'file:' || location.protocol === 'https:' || location.protocol === 'http:'
-    window.FM = {offline}
-    try {
-      for (const name of [...(offline ? ['seed'] : []),'art','files','maps','planner','app']) {
-        const url = './'+name+'.js'
-        if (!offline) await import(url)
-        else await new Promise((ok,fail)=>{
-          const s=document.createElement('script')
-          s.src=url; s.onload=ok; s.onerror=fail; document.head.append(s)
-        })
+    const EXPECTED_HASH = "83d43f3e8bc22135b69410ef4c0b18def392334d0f42964128c98a20801c37e0"
+    let appStarted = false
+    async function loadOfflineApp() {
+      if (appStarted) return
+      appStarted = true
+      const offline = location.protocol === 'file:' || location.protocol === 'https:' || location.protocol === 'http:'
+      window.FM = {offline}
+      try {
+        for (const name of [...(offline ? ['seed'] : []),'art','files','maps','planner','app']) {
+          const url = './'+name+'.js'
+          if (!offline) await import(url)
+          else await new Promise((ok,fail)=>{
+            const s=document.createElement('script')
+            s.src=url; s.onload=ok; s.onerror=fail; document.head.append(s)
+          })
+        }
+      } catch (error) {
+        document.querySelector('#view').textContent='無法載入程式，請確認 app 資料夾的檔案完整。'
+        console.error(error)
       }
-    } catch (error) {
-      document.querySelector('#view').textContent='無法載入程式，請確認 app 資料夾的檔案完整。'
-      console.error(error)
     }
+    function unlockApp() {
+      document.querySelector('#auth-gate').hidden = true
+      document.body.classList.remove('auth-locked')
+      void loadOfflineApp()
+    }
+    async function hashText(value) {
+      const bytes = new TextEncoder().encode(value)
+      const digest = await crypto.subtle.digest('SHA-256', bytes)
+      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+    }
+    const params = new URLSearchParams(location.search)
+    const key = params.get('key')
+    if (key !== null && await hashText(key) === EXPECTED_HASH) {
+      history.replaceState(null, '', location.pathname + location.hash)
+      sessionStorage.setItem('foodmap_unlocked', '1')
+    }
+    if (sessionStorage.getItem('foodmap_unlocked') === '1') unlockApp()
+    document.querySelector('#auth-form').addEventListener('submit', async event => {
+      event.preventDefault()
+      const input = document.querySelector('#auth-input')
+      if (await hashText(input.value) === EXPECTED_HASH) {
+        sessionStorage.setItem('foodmap_unlocked', '1')
+        document.querySelector('#auth-error').textContent = ''
+        unlockApp()
+      } else {
+        document.querySelector('#auth-error').textContent = '通行碼不正確，請再試一次'
+        input.select()
+      }
+    })
   </script>
 </body>
 </html>
