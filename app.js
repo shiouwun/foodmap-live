@@ -565,7 +565,7 @@
   const planner=F.planner({$,db,state,by,restaurant,active,view,tools,btn,ib,field,select,options,area,dialog,sub,empty,today,fmt,save,put,remove,copy,detail,render,close,book,opening,google,link})
   const actions={
     ...planner.actions,
-    lockApp:()=>{sessionStorage.removeItem('foodmap_unlocked');$('#auth-gate')?.removeAttribute('hidden');document.body.classList.add('auth-locked');if(modal.open)modal.close();$('#auth-input')?.focus()},
+    lockApp:()=>{sessionStorage.removeItem('foodmap_unlocked');sessionStorage.removeItem('foodmap_key');localStorage.removeItem('foodmap_key');if($('#auth-gate')){window.foodmapSeed=null;state.db=null;if(modal.open)modal.close();location.reload();return}$('#auth-gate')?.removeAttribute('hidden');document.body.classList.add('auth-locked');if(modal.open)modal.close();$('#auth-input')?.focus()},
     page:id=>{state.page=+id;state.filter={};state.limit=30;state.picked.clear();render();scrollTo(0,0)},
     theme:()=>{const dark=document.documentElement.classList.toggle('dark');localStorage.setItem('foodmap.dark',dark?'1':'0');render()},
     kind:id=>{state.filter.kind=+id;refresh()},

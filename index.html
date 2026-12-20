@@ -12,80 +12,61 @@
     #auth-gate[hidden]{display:none}#auth-card{width:min(100%,380px);box-sizing:border-box;padding:32px 26px;border:1px solid #e9e1d7;border-radius:20px;background:#fff;box-shadow:0 18px 55px #39271814;text-align:center}
     #auth-card h1{margin:0 0 8px;font-size:1.5rem}#auth-card p{margin:0 0 22px;color:#766d64}#auth-form{display:grid;gap:12px}
     #auth-input{width:100%;box-sizing:border-box;padding:14px;border:1px solid #d8cec2;border-radius:12px;font:inherit}#auth-form button{padding:13px;border:0;border-radius:12px;background:#6d5139;color:white;font:600 1rem system-ui;cursor:pointer}
-    #auth-error{min-height:1.4em;margin:2px 0 0;color:#b42318;font-size:.92rem}
+    #auth-error{min-height:1.4em;margin:2px 0 0;color:#b42318;font-size:.92rem}#auth-remember{display:flex;justify-content:center;align-items:center;gap:8px;font-size:.92rem;color:#554a40}
     body.auth-locked #sidebar,body.auth-locked main{visibility:hidden}
   </style>
 </head>
 <body class="auth-locked">
   <div id="auth-gate">
     <div id="auth-card">
-      <h1>食光地圖</h1><p>輸入通行碼以繼續</p>
+      <h1>食光地圖</h1><p id="auth-status">輸入通行碼以解鎖私人資料</p>
       <form id="auth-form">
         <input id="auth-input" type="password" autocomplete="current-password" aria-label="通行碼" required>
+        <label id="auth-remember"><input id="remember-key" type="checkbox" checked>記住在這台手機</label>
         <button type="submit">解鎖</button>
         <div id="auth-error" role="alert" aria-live="polite"></div>
       </form>
     </div>
   </div>
   <aside id="sidebar"></aside>
-  <main>
-    <header></header>
-    <div id="tools"></div>
-    <section id="view"><p>正在整理口袋名單…</p></section>
-  </main>
-  <dialog id="modal"></dialog>
-  <div id="toast" role="status"></div>
+  <main><header></header><div id="tools"></div><section id="view"><p>正在整理口袋名單…</p></section></main>
+  <dialog id="modal"></dialog><div id="toast" role="status"></div>
   <script type="module">
-    const EXPECTED_HASH = "83d43f3e8bc22135b69410ef4c0b18def392334d0f42964128c98a20801c37e0"
-    let appStarted = false
-    async function loadOfflineApp() {
-      if (appStarted) return
-      appStarted = true
-      const offline = location.protocol === 'file:' || location.protocol === 'https:' || location.protocol === 'http:'
-      window.FM = {offline}
-      try {
-        for (const name of [...(offline ? ['seed'] : []),'art','files','maps','planner','app']) {
-          const url = './'+name+'.js'
-          if (!offline) await import(url)
-          else await new Promise((ok,fail)=>{
-            const s=document.createElement('script')
-            s.src=url; s.onload=ok; s.onerror=fail; document.head.append(s)
-          })
-        }
-      } catch (error) {
-        document.querySelector('#view').textContent='無法載入程式，請確認 app 資料夾的檔案完整。'
-        console.error(error)
-      }
+    const gate=document.querySelector('#auth-gate'), form=document.querySelector('#auth-form')
+    const input=document.querySelector('#auth-input'), error=document.querySelector('#auth-error')
+    const status=document.querySelector('#auth-status'), remember=document.querySelector('#remember-key')
+    let appStarted=false, busy=false
+    const decode64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0))
+    async function unlock(value){
+      if(busy||!value)return
+      busy=true; input.disabled=true; status.textContent='驗證與解密中…'; error.textContent=''
+      try{
+        const response=await fetch('./data/foodmap.enc.json',{cache:'no-store'})
+        if(!response.ok)throw new Error('無法讀取加密資料')
+        const payload=await response.json()
+        if(payload.v!==1||payload.alg!=='AES-256-GCM'||payload.kdf!=='PBKDF2-SHA256')throw new Error('加密資料格式不支援')
+        const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(value),'PBKDF2',false,['deriveKey'])
+        const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:decode64(payload.salt),iterations:payload.iter},{name:'AES-GCM',length:256},false,['decrypt'])
+        const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode64(payload.iv)},key,decode64(payload.ct))
+        window.foodmapSeed=JSON.parse(new TextDecoder().decode(plain))
+        sessionStorage.setItem('foodmap_unlocked','1');sessionStorage.setItem('foodmap_key',value)
+        if(remember.checked)localStorage.setItem('foodmap_key',value);else localStorage.removeItem('foodmap_key')
+        gate.hidden=true;document.body.classList.remove('auth-locked')
+        if(!appStarted){appStarted=true;window.FM={offline:false};for(const name of ['art','files','maps','planner','app'])await import('./'+name+'.js')}
+      }catch(err){
+        if(err?.name==='OperationError'){
+          sessionStorage.removeItem('foodmap_unlocked');sessionStorage.removeItem('foodmap_key');localStorage.removeItem('foodmap_key')
+          error.textContent='通行碼不正確，請再試一次'
+        }else{error.textContent='無法解密資料，請確認網路連線後重試';console.error(err)}
+        status.textContent='輸入通行碼以解鎖私人資料';input.select()
+      }finally{busy=false;input.disabled=false}
     }
-    function unlockApp() {
-      document.querySelector('#auth-gate').hidden = true
-      document.body.classList.remove('auth-locked')
-      void loadOfflineApp()
-    }
-    async function hashText(value) {
-      const bytes = new TextEncoder().encode(value)
-      const digest = await crypto.subtle.digest('SHA-256', bytes)
-      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
-    }
-    const params = new URLSearchParams(location.search)
-    const key = params.get('key')
-    if (key !== null && await hashText(key) === EXPECTED_HASH) {
-      history.replaceState(null, '', location.pathname + location.hash)
-      sessionStorage.setItem('foodmap_unlocked', '1')
-    }
-    if (sessionStorage.getItem('foodmap_unlocked') === '1') unlockApp()
-    document.querySelector('#auth-form').addEventListener('submit', async event => {
-      event.preventDefault()
-      const input = document.querySelector('#auth-input')
-      if (await hashText(input.value) === EXPECTED_HASH) {
-        sessionStorage.setItem('foodmap_unlocked', '1')
-        document.querySelector('#auth-error').textContent = ''
-        unlockApp()
-      } else {
-        document.querySelector('#auth-error').textContent = '通行碼不正確，請再試一次'
-        input.select()
-      }
-    })
+    const params=new URLSearchParams(location.search), urlKey=params.get('key')
+    if(urlKey!==null){history.replaceState(null,'',location.pathname+location.hash)}
+    const stored=sessionStorage.getItem('foodmap_key')||localStorage.getItem('foodmap_key')
+    const candidate=urlKey!==null?urlKey:stored
+    if(candidate){remember.checked=urlKey!==null?true:!!localStorage.getItem('foodmap_key');await unlock(candidate)}
+    form.addEventListener('submit',event=>{event.preventDefault();void unlock(input.value)})
   </script>
 </body>
 </html>
